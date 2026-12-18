@@ -1,5 +1,11 @@
 name: Build and publish DSH image
 
+# 推送到 Docker Hub（docker.io），绿联 NAS 的 Docker 可以直接拉取。
+# 使用前必须在 GitHub 仓库 Settings -> Secrets and variables -> Actions 添加：
+#   DOCKERHUB_USERNAME = 你的 Docker Hub 用户名
+#   DOCKERHUB_TOKEN    = Docker Hub 的 Personal Access Token（Read & Write 权限）
+# 并在 Docker Hub 先创建公共仓库 dsh-nas。
+
 on:
   # 每 6 小时检查一次 npm 上 @deepseek-ai/dsh 的 latest 版本
   schedule:
@@ -14,7 +20,10 @@ on:
 
 permissions:
   contents: read
-  packages: write
+
+env:
+  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+  DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
 jobs:
   publish:
@@ -23,15 +32,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check Docker Hub credentials
+        run: |
+          if [ -z "${DOCKERHUB_USERNAME}" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
+            echo "::error::缺少 Docker Hub 凭据：请到 GitHub 仓库 Settings -> Secrets and variables -> Actions 添加 DOCKERHUB_USERNAME 和 DOCKERHUB_TOKEN 两个 Repository secret"
+            exit 1
+          fi
+
       - name: Resolve image name and latest DSH version
         id: resolve
         run: |
-          OWNER_LOWER="${GITHUB_REPOSITORY_OWNER,,}"
-          echo "image=ghcr.io/${OWNER_LOWER}/dsh-nas" >> "$GITHUB_OUTPUT"
+          HUB_USER="$(printf '%s' "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]')"
+          echo "image=docker.io/${HUB_USER}/dsh-nas" >> "$GITHUB_OUTPUT"
           VERSION="$(npm view @deepseek-ai/dsh version)"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "DSH latest on npm: ${VERSION}"
-          echo "Image: ghcr.io/${OWNER_LOWER}/dsh-nas"
+          echo "Image: docker.io/${HUB_USER}/dsh-nas"
 
       - name: Set up QEMU (for linux/arm64 builds)
         uses: docker/setup-qemu-action@v3
@@ -39,12 +55,12 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GitHub Container Registry
+      - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: docker.io
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
 
       - name: Check whether this version is already published
         id: exists
