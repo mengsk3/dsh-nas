@@ -1,0 +1,41 @@
+services:
+  dsh:
+    build:
+      context: .
+      args:
+        DSH_VERSION: "${DSH_VERSION:-0.3.0-rc.3}"
+        NPM_REGISTRY: "${NPM_REGISTRY:-https://registry.npmmirror.com}"
+    # 本地构建时默认用版本号做标签；要从镜像仓库拉取，在 .env 里设置 DSH_IMAGE。
+    image: "${DSH_IMAGE:-dsh-nas:${DSH_VERSION:-0.3.0-rc.3}}"
+    container_name: dsh-nas
+    restart: unless-stopped
+
+    # 只发布到 NAS 的局域网 IP 上，而不是所有网卡；端口对局域网内可达。
+    # 不要把此端口通过路由器端口转发 / 公网隧道直接暴露到互联网。
+    ports:
+      - "${DSH_LAN_HOST:?请复制 .env.example 为 .env 并填写 DSH_LAN_HOST}:${DSH_PORT:-3080}:3080"
+
+    environment:
+      DSH_HOME: /data
+      # 浏览器实际访问的地址；用于启动日志里打印带 token 的完整登录链接。
+      DSH_PUBLIC_URL: "http://${DSH_LAN_HOST}:${DSH_PORT:-3080}/"
+      # 允许的浏览器 Host/Origin（NAS 的局域网 IP:端口）。
+      DSH_TRUSTED_HOST: "${DSH_LAN_HOST}:${DSH_PORT:-3080}"
+      # 可选：也可以启动后在网页「设置 → 模型」里填 API Key。
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      # 一般留空，启动脚本会自动选容器的第一个非回环 IPv4；多网卡时可在 .env 指定。
+      DSH_BIND_HOST: "${DSH_BIND_HOST:-}"
+      TZ: "${TZ:-Asia/Shanghai}"
+
+    volumes:
+      # 配置、会话、登录 Cookie 签名材料、已装插件都存在这里：删容器不丢。
+      - ./data:/data
+      # 给 Agent 干活的目录：只挂专用工作区，不要挂整个 NAS 数据卷。
+      - ./workspace:/workspace
+
+    working_dir: /workspace
+
+    # ── 仅当网页里执行命令报 SANDBOX_UNAVAILABLE（NAS 内核缺少 Landlock 且 bwrap 不可用）时，
+    #    才考虑取消下面几行注释并重建。这会放宽容器权限，请先阅读 README 的「排错」一节。
+    # cap_add: ["SYS_ADMIN"]
+    # security_opt: ["seccomp=unconfined"]
